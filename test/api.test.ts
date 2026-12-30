@@ -285,3 +285,74 @@ describe('envio parcial', () => {
     expect(await get(ID.pubP)).toBe(200);
   });
 });
+
+describe('comentários', () => {
+  const setup = async () => {
+    const m = await makeApp();
+    const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, token = '', payload?: object) =>
+      m.app.inject({ method, url, headers: token ? bearer(token) : {}, ...(payload ? { payload } : {}) });
+    const load = (body: object) => m.app.inject({ method: 'POST', url: '/v1/admin/snapshot', headers: { ...admin, 'content-type': 'application/gzip' }, payload: gzipSync(Buffer.from(JSON.stringify(body))) });
+    await load(snapshot());
+    const join = async (fid: string, username: string) => {
+      const inv = await m.app.inject({ method: 'POST', url: '/v1/admin/invites', headers: admin, payload: { foundryUserId: fid } });
+      const r = await m.app.inject({ method: 'POST', url: '/v1/auth/invite/accept', payload: { token: inv.json().url.split('#')[1], username, password: 'senha-forte-123' } });
+      return r.json().token as string;
+    };
+    return { ...m, call, load, ana: await join(USERS.a, 'ana'), beto: await join(USERS.b, 'beto'), gm: await join(USERS.gm, 'mestre') };
+  };
+  const at = (id: string) => `/v1/docs/${id}/comments`;
+
+  it('visitante não lê nem escreve, nem em página pública', async () => {
+    const { call, ana } = await setup();
+    await call('POST', at(ID.pubP), ana, { text: 'oi' });
+    expect((await call('GET', at(ID.pubP))).statusCode).toBe(401);
+    expect((await call('POST', at(ID.pubP), '', { text: 'x' })).statusCode).toBe(401);
+    expect((await call('GET', '/v1/comments/recent')).statusCode).toBe(401);
+    expect(JSON.stringify((await call('GET', `/v1/docs/${ID.pubJ}`)).json())).not.toContain('oi');
+  });
+
+  it('quem não pode ler a página não vê nem comenta nela', async () => {
+    const { call, ana, beto, gm } = await setup();
+    const made = await call('POST', at(ID.privP), ana, { text: 'segredo da Ana' });
+    expect(made.statusCode).toBe(201);
+    const id = made.json().id;
+    for (const r of [await call('GET', at(ID.privP), beto), await call('POST', at(ID.privP), beto, { text: 'x' }), await call('PATCH', `/v1/comments/${id}`, beto, { text: 'x' }), await call('DELETE', `/v1/comments/${id}`, beto), await call('POST', at(ID.gmP), ana, { text: 'x' })]) {
+      expect(r.statusCode).toBe(404);
+    }
+    // Pelo diário inteiro e pela lista de recentes também não vaza.
+    expect((await call('GET', at(ID.pubJ), beto)).json().comments).toEqual([]);
+    expect((await call('GET', '/v1/comments/recent', beto)).json().comments).toEqual([]);
+    expect((await call('GET', at(ID.pubJ), gm)).json().comments).toHaveLength(1);
+    expect((await call('GET', '/v1/comments/recent', ana)).json().comments[0]).toMatchObject({ text: 'segredo da Ana', pageName: 'Diário da Ana', journalName: 'Atlas de Elis' });
+  });
+
+  it('cada um edita o seu; o mestre apaga qualquer um', async () => {
+    const { call, ana, beto, gm } = await setup();
+    const id = (await call('POST', at(ID.pubP), ana, { text: ' <b>primeiro</b> ' })).json().id;
+    const seen = (await call('GET', at(ID.pubP), beto)).json().comments[0];
+    expect(seen).toMatchObject({ author: 'Ana', authorIsGm: false, text: '<b>primeiro</b>', canEdit: false, canDelete: false, editedAt: null });
+    expect((await call('PATCH', `/v1/comments/${id}`, beto, { text: 'x' })).statusCode).toBe(403);
+    expect((await call('PATCH', `/v1/comments/${id}`, gm, { text: 'x' })).statusCode).toBe(403);
+    expect((await call('DELETE', `/v1/comments/${id}`, beto)).statusCode).toBe(403);
+    expect((await call('PATCH', `/v1/comments/${id}`, ana, { text: 'segundo' })).json()).toMatchObject({ text: 'segundo', editedAt: expect.any(String) });
+    expect((await call('DELETE', `/v1/comments/${id}`, gm)).statusCode).toBe(200);
+    expect((await call('GET', at(ID.pubP), ana)).json().comments).toEqual([]);
+  });
+
+  it('recusa vazio, longo demais e id inválido', async () => {
+    const { call, ana } = await setup();
+    expect((await call('POST', at(ID.pubP), ana, { text: '   ' })).statusCode).toBe(400);
+    expect((await call('POST', at(ID.pubP), ana, { text: 'a'.repeat(2001) })).statusCode).toBe(400);
+    expect((await call('DELETE', '/v1/comments/abc', ana)).statusCode).toBe(404);
+    expect((await call('POST', at(ID.heroA), ana, { text: 'x' })).statusCode).toBe(404);
+  });
+
+  it('fica cifrado no banco e sobrevive a uma nova exportação', async () => {
+    const { call, load, db, ana } = await setup();
+    await call('POST', at(ID.pubP), ana, { text: 'Tiamat vem aí' });
+    const [row] = await db.query<{ sealed: Uint8Array }>('SELECT sealed FROM comments');
+    expect(Buffer.from(row!.sealed).toString('latin1')).not.toContain('Tiamat');
+    expect((await load(snapshot())).statusCode).toBe(200);
+    expect((await call('GET', at(ID.pubP), ana)).json().comments[0].text).toBe('Tiamat vem aí');
+  });
+});

@@ -32,6 +32,7 @@ flowchart LR
 - **Convites:** valem uma vez, expiram e ficam guardados só como hash. O token vai depois do `#` no link, então não aparece em logs de servidor. O papel de mestre vem do Foundry, e não de um campo do pedido.
 - **HTML do Foundry:** passa por uma lista fechada de tags e atributos. A sintaxe do Foundry (`@UUID`, `@Check`, `[[/r]]`) vira texto ou links internos. Imagens só podem vir do próprio sistema.
 - **Limite de tentativas:** o login aceita 10 por minuto por visitante. O site informa o IP real do visitante com um segredo compartilhado, e a API ignora IP informado sem esse segredo.
+- **Comentários:** cifrados no banco como o conteúdo restrito. Cada leitura, edição ou exclusão confere de novo se a conta pode ler a página; quem não pode recebe 404. O autor edita e apaga o que é seu, e o mestre pode apagar qualquer um.
 - **Envio de retratos:** só o token de administrador envia retratos. A conta de mestre do site gerencia convites, mas não troca o conteúdo da campanha.
 
 Os testes (`test/api.test.ts`) cobrem esses pontos com um Postgres em memória (PGlite): conteúdo cifrado no banco, HTML perigoso removido, cada jogador vendo só o que é dele, token adulterado, convite reaproveitado e limite de tentativas.
@@ -53,6 +54,7 @@ Para testar com um retrato real sem banco: `npm run local -- caminho/retrato.jso
 | --- | --- |
 | `GET /v1/tree`, `GET /v1/docs/:id`, `GET /v1/search?q=`, `GET /v1/images/:sha` | visitante ou logado |
 | `POST /v1/auth/login`, `/v1/auth/invite/inspect`, `/v1/auth/invite/accept` | público, com limite de tentativas |
+| `GET` e `POST /v1/docs/:id/comments`, `PATCH` e `DELETE /v1/comments/:id`, `GET /v1/comments/recent` | logado, e só nas páginas que pode ler |
 | `GET /v1/me`, `POST /v1/me/password` | logado |
 | `GET /v1/admin/players`, `POST /v1/admin/invites`, `POST /v1/admin/accounts/:id/revoke`, `DELETE /v1/admin/accounts/:id` | token de admin ou conta de mestre |
 | `POST /v1/admin/snapshot` | só token de admin |

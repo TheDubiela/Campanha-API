@@ -8,6 +8,7 @@ import { readAccount, type Account } from './auth.js';
 import { safeEqual } from './crypto.js';
 import { contentRoutes } from './routes/content.js';
 import { authRoutes } from './routes/auth.js';
+import { commentRoutes } from './routes/comments.js';
 import { adminRoutes } from './routes/admin.js';
 
 declare module 'fastify' {
@@ -23,7 +24,7 @@ export async function buildApp(config: Config, db: Db, opts: { logger?: boolean 
     jwtSecret: new TextEncoder().encode(config.JWT_SECRET),
   };
   const app = Fastify({
-    logger: opts.logger ? { redact: ['req.headers.authorization', 'req.body.password', 'req.body.token', 'req.headers["x-site-proxy"]'] } : false,
+    logger: opts.logger ? { redact: ['req.headers.authorization', 'req.body.password', 'req.body.token', 'req.body.text', 'req.headers["x-site-proxy"]'] } : false,
     trustProxy: (_addr: string, hop: number) => hop < config.TRUST_PROXY_HOPS,
     bodyLimit: 1024 * 1024,
   });
@@ -53,6 +54,7 @@ export async function buildApp(config: Config, db: Db, opts: { logger?: boolean 
   app.get('/health', async () => ({ ok: true }));
   await app.register(async (s) => contentRoutes(s, ctx));
   await app.register(async (s) => authRoutes(s, ctx));
+  await app.register(async (s) => commentRoutes(s, ctx));
   await app.register(async (s) => adminRoutes(s, ctx));
   return app;
 }
