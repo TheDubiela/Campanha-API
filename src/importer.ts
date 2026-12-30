@@ -102,7 +102,7 @@ export async function importSnapshot(db: Db, key: Buffer, snap: Snapshot): Promi
     for (const r of rows) {
       await t.query(
         `INSERT INTO documents (id, kind, parent_id, sort, is_public, readers, owners, public_name, public_body, search_text, sealed)
-         VALUES ($1,$2,$3,$4,$5,$6::text[],$7::text[],$8,$9::jsonb,$10,$11)`,
+         VALUES ($1,$2,$3,$4,$5,$6::text[],$7::text[],$8,$9::text::jsonb,$10,$11)`,
         [
           r.id, r.kind, r.parent, r.sort, r.isPublic, r.readers, r.owners,
           r.isPublic ? r.name : null,
@@ -133,7 +133,7 @@ export async function importSnapshot(db: Db, key: Buffer, snap: Snapshot): Promi
       restricted: rows.filter((r) => !r.isPublic).length,
       gmOnly: rows.filter((r) => !r.isPublic && !r.readers.length).length,
     };
-    await t.query('INSERT INTO snapshots (world_title, exported_at, stats) VALUES ($1,$2,$3::jsonb)', [
+    await t.query('INSERT INTO snapshots (world_title, exported_at, stats) VALUES ($1,$2,$3::text::jsonb)', [
       snap.world.title, snap.exportedAt, JSON.stringify(stats),
     ]);
     return stats;

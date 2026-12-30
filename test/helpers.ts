@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { createHash, randomBytes } from 'node:crypto';
-import type { Db } from '../src/db/client.js';
+import { postgresDb, type Db } from '../src/db/client.js';
 import { migrate } from '../src/db/migrate.js';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -17,8 +17,24 @@ export function pgliteDb(pg: PGlite): Db {
 
 export const ADMIN = 'a'.repeat(40);
 export const PROXY = 'p'.repeat(40);
+
+/**
+ * Sem TEST_DATABASE_URL usa PGlite em memória. Com ela, usa um Postgres real com o mesmo driver
+ * de produção, que trata alguns tipos (jsonb, por exemplo) de forma diferente do PGlite.
+ * O banco é apagado, por isso só aceita endereço local.
+ */
+async function testDb(): Promise<Db> {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) return pgliteDb(new PGlite());
+  if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('TEST_DATABASE_URL precisa ser um banco local');
+  const db = postgresDb(url);
+  await db.query('DROP SCHEMA public CASCADE');
+  await db.query('CREATE SCHEMA public');
+  return db;
+}
+
 export async function makeApp() {
-  const db = pgliteDb(new PGlite());
+  const db = await testDb();
   await migrate(db);
   const config = loadConfig({
     DATABASE_URL: 'pglite://memoria',
