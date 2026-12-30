@@ -9,6 +9,7 @@ import { safeEqual } from './crypto.js';
 import { contentRoutes } from './routes/content.js';
 import { authRoutes } from './routes/auth.js';
 import { commentRoutes } from './routes/comments.js';
+import { settingsRoutes } from './routes/settings.js';
 import { adminRoutes } from './routes/admin.js';
 
 declare module 'fastify' {
@@ -55,6 +56,7 @@ export async function buildApp(config: Config, db: Db, opts: { logger?: boolean 
   await app.register(async (s) => contentRoutes(s, ctx));
   await app.register(async (s) => authRoutes(s, ctx));
   await app.register(async (s) => commentRoutes(s, ctx));
+  await app.register(async (s) => settingsRoutes(s, ctx));
   await app.register(async (s) => adminRoutes(s, ctx));
   return app;
 }

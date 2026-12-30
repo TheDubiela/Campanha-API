@@ -356,3 +356,19 @@ describe('comentários', () => {
     expect((await call('GET', at(ID.pubP), ana)).json().comments[0].text).toBe('Tiamat vem aí');
   });
 });
+
+describe('ajustes da mesa', () => {
+  it('o link de criação de ficha só sai para quem está logado, e só o mestre troca', async () => {
+    const url = 'https://www.dndbeyond.com/campaigns/join/123456';
+    const put = (token: string, characterJoinUrl: string) => app.inject({ method: 'PUT', url: '/v1/settings', headers: token ? bearer(token) : {}, payload: { characterJoinUrl } });
+    const login = async (username: string) => (await app.inject({ method: 'POST', url: '/v1/auth/login', remoteAddress: '192.0.2.77', payload: { username, password: 'senha-forte-123' } })).json().token as string;
+    const [ana, gm] = [await login('ana'), await login('mestre')];
+    expect((await app.inject({ url: '/v1/settings' })).statusCode).toBe(401);
+    expect((await put('', url)).statusCode).toBe(401);
+    expect((await put(ana, url)).statusCode).toBe(403);
+    for (const bad of ['javascript:alert(1)', 'https://mau.exemplo/campaigns/join/1', 'https://www.dndbeyond.com.mau.exemplo/campaigns/join/1']) expect((await put(gm, bad)).statusCode).toBe(400);
+    expect((await put(gm, url)).json()).toEqual({ characterJoinUrl: url });
+    expect((await app.inject({ url: '/v1/settings', headers: bearer(ana) })).json()).toEqual({ characterJoinUrl: url });
+    expect((await put(gm, '')).json()).toEqual({ characterJoinUrl: null });
+  });
+});
