@@ -34,8 +34,18 @@ export const actorSchema = z.object({
   sheet: z.record(z.string(), z.unknown()),
 });
 
+/**
+ * Versão 1: retrato completo, substitui tudo.
+ * Versão 2: parcial. Traz só as pastas escolhidas, e `keep` lista tudo o que ainda existe no mundo
+ * fora delas, com a permissão atual. O que não vem nem está em `keep` foi apagado no Foundry.
+ * O número muda para que uma API antiga recuse o parcial em vez de tratá-lo como completo.
+ */
 export const snapshotSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
+  keep: z.array(z.object({
+    id: z.string().regex(/^(?:JournalEntry\.[A-Za-z0-9]{16}(?:\.JournalEntryPage\.[A-Za-z0-9]{16})?|Actor\.[A-Za-z0-9]{16})$/),
+    ownership,
+  })).max(50_000).optional(),
   world: z.object({ title: z.string().max(200) }),
   exportedAt: z.string().datetime(),
   users: z.array(z.object({ id: id16, name: z.string().max(100), isGM: z.boolean() })).max(200),
@@ -44,7 +54,7 @@ export const snapshotSchema = z.object({
   images: z
     .array(z.object({ id: sha, mime: z.enum(['image/webp', 'image/png', 'image/jpeg']), data: z.string() }))
     .max(5000),
-});
+}).refine((s) => (s.version === 2) === !!s.keep, { message: 'retrato parcial precisa de versão 2 e da lista keep', path: ['keep'] });
 
 export type Snapshot = z.infer<typeof snapshotSchema>;
 export type Ownership = z.infer<typeof ownership>;

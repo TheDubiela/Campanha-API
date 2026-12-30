@@ -42,6 +42,14 @@ No Render, troque `SITE_URL` pelo endereço do site. Os links de convite usam es
 
 Sempre que mudar algo no Foundry, rode a macro e clique em **Enviar**. O site atualiza na hora.
 
+### Enviar só algumas pastas
+
+Desmarque tudo com **Nada** e marque só as pastas que mudaram, por exemplo **Players**. A escolha fica lembrada.
+
+- O conteúdo das outras pastas fica como está no site.
+- Permissões e itens apagados são atualizados em tudo, mesmo fora das pastas marcadas. Assim, esconder algo no Foundry sempre vale na exportação seguinte.
+- Um item que mudou de pasta só muda no site quando a pasta nova dele for enviada.
+
 ## O que fica público
 
 - **Visitantes:** veem só o que está como **Observador** em "Todos os jogadores" no Foundry.

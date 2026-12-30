@@ -100,3 +100,14 @@ export function cleanDeep<T>(value: T, keepSecrets = false): T {
   }
   return value;
 }
+
+/** Tira blocos secretos de um conteúdo já limpo, quando ele deixa de ser só do mestre. */
+export function stripSecrets<T>(value: T): T {
+  if (typeof value === 'string') {
+    if (!/class="[^"]*secret/.test(value)) return value;
+    return sanitizeHtml(value, { allowedTags: false, allowedAttributes: false, exclusiveFilter: (f) => isSecret(f.attribs.class) }) as T;
+  }
+  if (Array.isArray(value)) return value.map((v) => stripSecrets(v)) as T;
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, stripSecrets(v)])) as T;
+  return value;
+}

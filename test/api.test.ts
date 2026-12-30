@@ -209,3 +209,79 @@ describe('textos do Foundry', () => {
     expect(cleanHtml(secret, true)).toContain('b');
   });
 });
+
+describe('envio parcial', () => {
+  type Snap = ReturnType<typeof snapshot> & { keep?: { id: string; ownership: Record<string, number> }[] };
+  const keepOf = (s: ReturnType<typeof snapshot>) => [
+    ...s.journals.flatMap((j) => [{ id: j.id, ownership: j.ownership }, ...j.pages.map((p) => ({ id: p.id, ownership: p.ownership }))]),
+    ...s.actors.map((a) => ({ id: a.id, ownership: a.ownership })),
+  ] as { id: string; ownership: Record<string, number> }[];
+  const setup = async () => {
+    const m = await makeApp();
+    const send = async (body: unknown) => {
+      const r = await m.app.inject({ method: 'POST', url: '/v1/admin/snapshot', headers: { ...admin, 'content-type': 'application/gzip' }, payload: gzipSync(Buffer.from(JSON.stringify(body))) });
+      return { status: r.statusCode, body: r.json() };
+    };
+    expect((await send(snapshot())).status).toBe(200);
+    const get = async (id: string) => (await m.app.inject({ url: `/v1/docs/${id}` })).statusCode;
+    const image = async (id: string) => (await m.app.inject({ url: `/v1/images/${id}` })).statusCode;
+    return { ...m, send, get, image };
+  };
+  const only = (actors: boolean, keep: Snap['keep']): Snap => {
+    const s = snapshot() as Snap;
+    return { ...s, version: 2 as never, journals: [], actors: actors ? s.actors.filter((a) => a.id === ID.heroA) : [], images: [], keep };
+  };
+
+  it('troca só o que veio e mantém o resto, imagens incluídas', async () => {
+    const { send, get, image, db } = await setup();
+    const s = only(true, keepOf(snapshot()).filter((k) => k.id !== ID.heroA));
+    s.actors[0]!.name = 'Demétrius II';
+    const r = await send(s);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.stats).toMatchObject({ journals: 2, pages: 4, actors: 2, images: 2, gmOnly: 2, partial: { actors: 1, journals: 0, removed: 0, missing: 0 } });
+    expect(await get(ID.pubP)).toBe(200);
+    expect(await image(IMG.pub)).toBe(200);
+    expect(await image(IMG.priv)).toBe(404);
+    expect(await db.query('SELECT 1 FROM documents')).toHaveLength(8);
+  });
+
+  it('apaga o que sumiu do mundo e a imagem que ficou sem uso', async () => {
+    const { send, get, db } = await setup();
+    const r = await send(only(false, keepOf(snapshot()).filter((k) => !k.id.startsWith(ID.pubJ))));
+    expect(r.body.stats.partial.removed).toBe(4);
+    expect(await get(ID.pubJ)).toBe(404);
+    expect(await db.query('SELECT 1 FROM images')).toHaveLength(0);
+  });
+
+  it('esconder algo no Foundry vale mesmo sem reenviar a pasta', async () => {
+    const { send, get, image, db } = await setup();
+    const keep = keepOf(snapshot()).map((k) => (k.id === ID.pubJ ? { ...k, ownership: { default: 0 } } : k));
+    expect((await send(only(false, keep))).status).toBe(200);
+    expect(await get(ID.pubP)).toBe(404);
+    expect(await image(IMG.pub)).toBe(404);
+    const [d] = await db.query<{ public_body: unknown; sealed: Uint8Array | null }>('SELECT public_body, sealed FROM documents WHERE id = $1', [ID.pubP]);
+    expect(d!.public_body).toBeNull();
+    expect(d!.sealed).not.toBeNull();
+    const [img] = await db.query<{ data: Uint8Array }>('SELECT data FROM images WHERE id = $1', [IMG.pub]);
+    expect(Buffer.from(img!.data).toString('latin1')).not.toContain('public');
+    // E liberar de novo devolve o conteúdo e a imagem.
+    expect((await send(only(false, keepOf(snapshot())))).status).toBe(200);
+    expect(await get(ID.pubP)).toBe(200);
+    expect(await image(IMG.pub)).toBe(200);
+  });
+
+  it('liberar algo que era só do mestre não leva os blocos secretos junto', async () => {
+    const { app, send } = await setup();
+    await send(only(false, keepOf(snapshot()).map((k) => (k.id === ID.npc ? { ...k, ownership: { default: 2 } } : k))));
+    const doc = (await app.inject({ url: `/v1/docs/${ID.npc}` })).json();
+    expect(doc.name).toBe('Ladrão');
+    expect(JSON.stringify(doc)).not.toContain('emboscada');
+  });
+
+  it('recusa parcial sem a lista do que existe', async () => {
+    const { send, get } = await setup();
+    const { keep: _k, ...rest } = only(true, []);
+    expect((await send(rest)).status).toBe(400);
+    expect(await get(ID.pubP)).toBe(200);
+  });
+});

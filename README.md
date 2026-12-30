@@ -20,7 +20,7 @@ flowchart LR
   N[Navegador] -- cookie httpOnly --> S
 ```
 
-- **Exportação sob demanda:** a macro `foundry/exportar-campanha.js` lê diários, páginas, fichas e permissões. Ela reduz as imagens para webp (até 1600 px), identifica cada uma pelo SHA-256, compacta e envia. A API troca todo o conteúdo numa única transação.
+- **Exportação sob demanda:** a macro `foundry/exportar-campanha.js` lê diários, páginas, fichas e permissões. Ela reduz as imagens para webp (até 1600 px), identifica cada uma pelo SHA-256, compacta e envia. A API aplica o envio numa única transação. Dá para enviar o mundo todo ou só algumas pastas; no envio parcial, a lista de permissões vai completa, então esconder algo no Foundry vale mesmo sem reenviar a pasta.
 - **O navegador nunca fala com a API:** o site chama a API pelo servidor, então o endereço dela e o token de sessão nunca chegam ao JavaScript da página.
 
 ## Segurança
