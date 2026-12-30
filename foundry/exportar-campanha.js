@@ -158,7 +158,10 @@
   async function sheetOf(a) {
     const s = a.system;
     const cfg = CONFIG.DND5E;
-    const label = (obj, k) => obj?.[k]?.label ?? obj?.[k] ?? k;
+    const label = (obj, k) => {
+      const v = obj?.[k];
+      return typeof v === 'string' ? v : v?.label ?? v?.name ?? k;
+    };
     const classes = a.items.filter((i) => i.type === 'class').map((c) => ({
       name: c.name, levels: c.system.levels, subclass: c.subclass?.name ?? null,
     }));
@@ -227,7 +230,7 @@
       resistanceKeys: keys('dr'),
       immunityKeys: keys('di'),
       vulnerabilityKeys: keys('dv'),
-      conditionImmunities: keys('ci').map((k) => label(cfg.conditionTypes, k)),
+      conditionImmunities: keys('ci'),
       speeds: over0(s.attributes?.movement, ['walk', 'fly', 'swim', 'climb', 'burrow']),
       senses: over0(s.attributes?.senses, ['darkvision', 'blindsight', 'tremorsense', 'truesight']),
       passivePerception: s.skills?.prc?.passive ?? null,
