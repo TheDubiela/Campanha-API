@@ -4,6 +4,21 @@ const WORLD_DOC = /^(JournalEntry\.[A-Za-z0-9]{16}(?:\.JournalEntryPage\.[A-Za-z
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+const ABILITY: Record<string, string> = { str: 'Força', dex: 'Destreza', con: 'Constituição', int: 'Inteligência', wis: 'Sabedoria', cha: 'Carisma' };
+
+/** `[[/save dex dc=15 format=long]]` → "CD 15 de Destreza"; `[[/damage 2d6 fire average=true]]` → "2d6 fire". */
+function commandText(cmd: string, args: string): string {
+  const words = args.trim().split(/\s+/);
+  const opts = Object.fromEntries(words.filter((w) => /^[a-z]+=/i.test(w)).map((w) => [w.slice(0, w.indexOf('=')).toLowerCase(), w.slice(w.indexOf('=') + 1)]));
+  const plain = words.filter((w) => !/^[a-z]+=/i.test(w));
+  if (/^(save|check|skill|tool|concentration)$/i.test(cmd)) {
+    const dc = opts.dc ?? plain.find((w) => /^\d+$/.test(w));
+    const who = [opts.ability, opts.skill, ...plain].filter((w) => w && !/^\d+$/.test(w)).map((w) => ABILITY[w!.toLowerCase()] ?? w).join(' ');
+    return [dc ? `CD ${dc}` : cmd.toLowerCase() === 'save' ? 'resistência' : 'teste', who ? `de ${who}` : ''].filter(Boolean).join(' ');
+  }
+  return [...plain, opts.type].filter(Boolean).join(' ');
+}
+
 /** Traduz a sintaxe de enriquecimento do Foundry (@UUID, @Embed, [[/r]] etc.) para HTML simples. */
 export function convertEnrichers(html: string): string {
   return (
@@ -19,10 +34,16 @@ export function convertEnrichers(html: string): string {
       )
       .replace(/&(?:amp;)?Reference\[([^\]]*)\](?:\{([^}]*)\})?/g, (_m, a: string, b?: string) => escapeHtml(b ?? a))
       // [[/r 1d6]]{rótulo} e [[1d6]]
-      .replace(/\[\[\/[a-z]+ ([^\]]*)\]\](?:\{([^}]*)\})?/gi, (_m, a: string, b?: string) => escapeHtml(b ?? a))
+      .replace(/\[\[\/([a-z]+) ([^\]]*)\]\](?:\{([^}]*)\})?/gi, (_m, cmd: string, a: string, b?: string) => escapeHtml(b ?? commandText(cmd, a)))
       .replace(/\[\[([^\]]*)\]\](?:\{([^}]*)\})?/g, (_m, a: string, b?: string) => escapeHtml(b ?? a))
+      // @spell[Fireball|XPHB|rótulo] e parecidos, deixados por importadores de livros
+      .replace(/@[a-z][A-Za-z]*\[((?:[^\[\]|]|\[[^\]]*\])+)(?:\|[^\]|]*)?(?:\|([^\]]*))?\](?:\{([^}]*)\})?/g, (_m, name: string, l?: string, b?: string) =>
+        b || l || name.replace(/\s*\[[^\]]*\]/g, ''),
+      )
   );
 }
+
+const emptySpan = (f: sanitizeHtml.IFrame) => f.tag === 'span' && !f.text.trim() && !f.mediaChildren.length;
 
 const OPTIONS: sanitizeHtml.IOptions = {
   allowedTags: [
@@ -31,6 +52,7 @@ const OPTIONS: sanitizeHtml.IOptions = {
     'a', 'img', 'span', 'div', 'section', 'figure', 'figcaption', 'code', 'pre', 'dl', 'dt', 'dd',
   ],
   allowedAttributes: { a: ['href'], img: ['src', 'alt'], td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'] },
+  allowedClasses: { '*': ['readaloud', 'secret', 'revealed'] },
   allowedSchemes: ['https'],
   allowedSchemesByTag: { img: [] },
   allowProtocolRelative: false,
@@ -46,12 +68,20 @@ const OPTIONS: sanitizeHtml.IOptions = {
         : { tagName: 'span', attribs: {} };
     },
   },
-  exclusiveFilter: (frame) => frame.tag === 'span' && !frame.text.trim() && !frame.mediaChildren.length,
+  exclusiveFilter: (frame) => emptySpan(frame),
 };
 
-export function cleanHtml(html: string | null | undefined): string {
+/** Trechos marcados como secretos no Foundry (e não revelados). */
+const isSecret = (cls = '') => /(^|\s)secret(\s|$)/.test(cls) && !/(^|\s)revealed(\s|$)/.test(cls);
+
+/** `keepSecrets` só vale para documentos que apenas o mestre lê. */
+export function cleanHtml(html: string | null | undefined, keepSecrets = false): string {
   if (!html) return '';
-  return sanitizeHtml(convertEnrichers(html), OPTIONS).trim();
+  const options = keepSecrets ? OPTIONS : {
+    ...OPTIONS,
+    exclusiveFilter: (f: sanitizeHtml.IFrame) => isSecret(f.attribs.class) || emptySpan(f),
+  };
+  return sanitizeHtml(convertEnrichers(html), options).trim();
 }
 
 export function plainText(html: string): string {
@@ -59,12 +89,12 @@ export function plainText(html: string): string {
 }
 
 /** Limpa recursivamente todo campo cujo nome termina em "Html". */
-export function cleanDeep<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(cleanDeep) as T;
+export function cleanDeep<T>(value: T, keepSecrets = false): T {
+  if (Array.isArray(value)) return value.map((v) => cleanDeep(v, keepSecrets)) as T;
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = k.endsWith('Html') && typeof v === 'string' ? cleanHtml(v) : cleanDeep(v);
+      out[k] = k.endsWith('Html') && typeof v === 'string' ? cleanHtml(v, keepSecrets) : cleanDeep(v, keepSecrets);
     }
     return out as T;
   }

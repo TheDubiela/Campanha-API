@@ -38,7 +38,7 @@ export async function buildApp(config: Config, db: Db, opts: { logger?: boolean 
     if (secret && typeof proof === 'string' && typeof ip === 'string' && ip.length <= 64 && safeEqual(proof, secret)) return `site:${ip}`;
     return req.ip;
   };
-  await app.register(rateLimit, { max: 300, timeWindow: '1 minute', keyGenerator: clientKey });
+  await app.register(rateLimit, { max: 1200, timeWindow: '1 minute', keyGenerator: clientKey });
 
   app.decorateRequest('account', null);
   app.addHook('onRequest', async (req) => {

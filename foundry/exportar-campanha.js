@@ -114,6 +114,25 @@
     return tpl.innerHTML;
   }
 
+  // ---------- textos: o próprio Foundry resolve testes, danos e referências antes do envio
+  const TE = foundry.applications.ux.TextEditor.implementation;
+  async function rich(source, relativeTo) {
+    if (!source) return '';
+    let out = source;
+    try {
+      out = await TE.enrichHTML(source, { secrets: true, embeds: false, relativeTo, rollData: relativeTo?.getRollData?.() ?? {} });
+    } catch (e) {
+      console.warn('Exportar campanha: texto enviado sem tratamento', relativeTo?.name, e);
+    }
+    const tpl = document.createElement('template');
+    tpl.innerHTML = out;
+    // Botões e ícones só fazem sentido dentro do Foundry.
+    for (const el of tpl.content.querySelectorAll('.enricher-action, button, i[class*="fa-"]')) el.remove();
+    // Links do mundo voltam para @UUID, que a API transforma em link do site.
+    for (const a of tpl.content.querySelectorAll('a[data-uuid]')) a.replaceWith(`@UUID[${a.dataset.uuid}]{${a.textContent.trim().replace(/[{}]/g, '')}}`);
+    return tpl.innerHTML;
+  }
+
   // ---------- diários
   const journals = [];
   for (const j of game.journal) {
@@ -125,7 +144,7 @@
     for (const p of j.pages) {
       const po = locked ? playersOnly(own(p), rawJo) : own(p);
       const base = { id: p.uuid, name: p.name, sort: Math.round(p.sort ?? 0), ownership: po };
-      if (p.type === 'text') pages.push({ ...base, type: 'text', html: await withImages(p.text?.content ?? '') });
+      if (p.type === 'text') pages.push({ ...base, type: 'text', html: await withImages(await rich(p.text?.content ?? '', p)) });
       else if (p.type === 'image') {
         const image = await addImage(p.src);
         if (image) pages.push({ ...base, type: 'image', image, caption: p.image?.caption ?? '' });
@@ -136,23 +155,55 @@
 
   // ---------- fichas (dnd5e)
   const html = (v) => (typeof v === 'string' ? v : '');
-  function sheetOf(a) {
+  async function sheetOf(a) {
     const s = a.system;
     const cfg = CONFIG.DND5E;
     const label = (obj, k) => obj?.[k]?.label ?? obj?.[k] ?? k;
     const classes = a.items.filter((i) => i.type === 'class').map((c) => ({
       name: c.name, levels: c.system.levels, subclass: c.subclass?.name ?? null,
     }));
-    const itemOut = (i) => ({
-      name: i.name,
-      type: i.type,
-      quantity: i.system.quantity ?? null,
-      equipped: i.system.equipped ?? null,
-      uses: i.system.uses?.max ? `${i.system.uses.value ?? 0}/${i.system.uses.max}` : null,
-      level: i.type === 'spell' ? i.system.level : null,
-      descriptionHtml: html(i.system.description?.value),
-    });
-    const by = (types) => a.items.filter((i) => types.includes(i.type)).sort((x, y) => (x.sort ?? 0) - (y.sort ?? 0)).map(itemOut);
+    /** Ataques, danos e testes de um item, já calculados com os bônus do personagem. */
+    const actionsOf = (i) => (i.system.activities?.contents ?? []).map((x) => {
+      const l = x.labels ?? {};
+      const damage = (l.damages ?? []).map((d) => ({ formula: d.formula ?? '', type: d.damageType ?? null, label: d.label ?? '' })).filter((d) => d.formula);
+      const abilities = x.save?.ability ? [...x.save.ability] : [];
+      return {
+        name: x.name, type: x.type,
+        toHit: x.type === 'attack' ? l.toHit || null : null,
+        save: x.type === 'save' && x.save?.dc?.value ? { dc: x.save.dc.value, abilities } : null,
+        damage,
+        activation: x.activation?.type || null,
+        range: (i.type === 'weapon' && i.system.range?.long ? `${i.system.range.value}/${i.system.range.long} ${i.system.range.units || 'ft'}` : null) || l.range || (i.labels?.reach ?? '').replace(/^reach /, '') || null,
+      };
+    }).filter((x) => x.toHit || x.save || x.damage.length);
+    const itemOut = async (i) => {
+      // Item não identificado sai como os jogadores o veem no Foundry.
+      const hidden = i.system.identified === false;
+      const spell = i.type === 'spell';
+      const L = i.labels ?? {};
+      return {
+        name: hidden ? i.system.unidentified?.name || i.name : i.name,
+        type: i.type,
+        quantity: i.system.quantity ?? null,
+        equipped: i.system.equipped ?? null,
+        uses: !hidden && i.system.uses?.max ? `${i.system.uses.value ?? 0}/${i.system.uses.max}` : null,
+        recovery: hidden ? [] : (i.system.uses?.recovery ?? []).map((r) => r.period).filter(Boolean),
+        level: spell ? i.system.level : null,
+        actions: hidden ? [] : actionsOf(i),
+        properties: hidden || spell ? [] : (L.properties ?? []).map((p) => p.label),
+        spell: spell ? {
+          school: i.system.school ?? null, components: L.components?.full ?? '', time: i.system.activation?.type ?? null,
+          range: L.range ?? '', duration: L.duration ?? '', target: L.target ?? '',
+          concentration: i.system.properties?.has('concentration') ?? false, ritual: i.system.properties?.has('ritual') ?? false,
+          prepared: i.system.prepared ?? null,
+        } : null,
+        descriptionHtml: await rich(html(hidden ? i.system.unidentified?.description : i.system.description?.value), i),
+      };
+    };
+    const by = (types) => Promise.all(a.items.filter((i) => types.includes(i.type)).sort((x, y) => (x.sort ?? 0) - (y.sort ?? 0)).map(itemOut));
+    const keys = (t) => [...(s.traits?.[t]?.value ?? [])];
+    const over0 = (o, list) => Object.fromEntries(list.filter((k) => o?.[k] > 0).map((k) => [k, o[k]]));
+    const slots = Object.values(s.spells ?? {}).filter((x) => x.max > 0).map((x) => ({ level: x.level ?? 0, pact: x.type === 'pact', value: x.value, max: x.max }));
     return {
       level: s.details?.level ?? null,
       classes,
@@ -173,19 +224,32 @@
       })),
       languages: [...(s.traits?.languages?.value ?? [])].map((k) => label(cfg.languages, k)),
       resistances: [...(s.traits?.dr?.value ?? [])].map((k) => label(cfg.damageTypes, k)),
+      resistanceKeys: keys('dr'),
+      immunityKeys: keys('di'),
+      vulnerabilityKeys: keys('dv'),
+      conditionImmunities: keys('ci').map((k) => label(cfg.conditionTypes, k)),
+      speeds: over0(s.attributes?.movement, ['walk', 'fly', 'swim', 'climb', 'burrow']),
+      senses: over0(s.attributes?.senses, ['darkvision', 'blindsight', 'tremorsense', 'truesight']),
+      passivePerception: s.skills?.prc?.passive ?? null,
+      size: s.traits?.size ?? null,
+      cr: a.type === 'npc' ? s.details?.cr ?? null : null,
+      creatureType: a.type === 'npc' ? s.details?.type?.value ?? null : null,
+      casting: a.items.some((i) => i.type === 'spell') && s.attributes?.spell?.dc
+        ? { dc: s.attributes.spell.dc, attack: s.attributes.spell.attack ?? null } : null,
+      slots,
       currency: s.currency ?? {},
-      features: by(['feat', 'class', 'subclass', 'race', 'background']),
-      weapons: by(['weapon']),
-      inventory: by(['equipment', 'consumable', 'tool', 'loot', 'container']),
-      spells: by(['spell']),
-      biographyHtml: html(s.details?.biography?.value),
+      features: await by(['feat', 'class', 'subclass', 'race', 'background']),
+      weapons: await by(['weapon']),
+      inventory: await by(['equipment', 'consumable', 'tool', 'loot', 'container']),
+      spells: await by(['spell']),
+      biographyHtml: await rich(html(s.details?.biography?.value), a),
     };
   }
   const actors = [];
   for (const a of game.actors) {
     if (matches(NUNCA_ENVIAR, a)) continue;
     const ao = matches(SOMENTE_JOGADORES, a) ? playersOnly(own(a)) : own(a);
-    const sheet = sheetOf(a);
+    const sheet = await sheetOf(a);
     sheet.biographyHtml = await withImages(sheet.biographyHtml);
     actors.push({ id: a.uuid, name: a.name, type: a.type, folderPath: folderPath(a), ownership: ao, img: await addImage(a.img, 600) ?? undefined, sheet });
   }

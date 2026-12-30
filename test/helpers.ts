@@ -90,8 +90,8 @@ export function snapshot() {
       },
     ],
     actors: [
-      { id: ID.heroA, name: 'Demétrius', type: 'character', folderPath: [], ownership: { default: 0, [USERS.a]: 3 }, sheet: { level: 4, featuresHtml: '<p>ok<script>x</script></p>' } },
-      { id: ID.npc, name: 'Ladrão', type: 'npc', folderPath: [], ownership: { default: 0 }, sheet: {} },
+      { id: ID.heroA, name: 'Demétrius', type: 'character', folderPath: [], ownership: { default: 0, [USERS.a]: 3 }, sheet: { level: 4, featuresHtml: '<p>ok<script>x</script></p><section class="secret"><p>armadilha do mestre</p></section>' } },
+      { id: ID.npc, name: 'Ladrão', type: 'npc', folderPath: [], ownership: { default: 0 }, sheet: { notaHtml: '<section class="secret"><p>emboscada</p></section>' } },
     ],
     images: [
       { id: IMG.pub, mime: 'image/png', data: pub.toString('base64') },

@@ -43,6 +43,7 @@ export async function importSnapshot(db: Db, key: Buffer, snap: Snapshot): Promi
     readers: players.filter((u) => levelFor(own, u, parent) >= OBSERVER),
     owners: players.filter((u) => levelFor(own, u, parent) >= OWNER),
   });
+  const gmOnly = (a: { isPublic: boolean; readers: string[] }) => !a.isPublic && !a.readers.length;
   const imgRefs = (html: string) => [...html.matchAll(/\/img\/([a-f0-9]{64})/g)].map((m) => m[1]!);
 
   const rows: Row[] = [];
@@ -50,7 +51,7 @@ export async function importSnapshot(db: Db, key: Buffer, snap: Snapshot): Promi
     const pages: Row[] = [];
     for (const p of j.pages) {
       const acc = who(p.ownership, j.ownership);
-      const html = p.type === 'text' ? cleanHtml(p.html) : '';
+      const html = p.type === 'text' ? cleanHtml(p.html, gmOnly(acc)) : '';
       const body = p.type === 'text'
         ? { type: 'text', html }
         : { type: 'image', image: p.image ?? null, caption: p.caption ? plainText(p.caption) : '' };
@@ -71,7 +72,7 @@ export async function importSnapshot(db: Db, key: Buffer, snap: Snapshot): Promi
   }
   for (const a of snap.actors) {
     const acc = who(a.ownership);
-    const sheet = cleanDeep(a.sheet);
+    const sheet = cleanDeep(a.sheet, gmOnly(acc));
     rows.push({
       id: a.id, kind: 'actor', parent: null, sort: 0, ...acc, name: a.name,
       body: { type: a.type, folderPath: a.folderPath, img: a.img ?? null, sheet },

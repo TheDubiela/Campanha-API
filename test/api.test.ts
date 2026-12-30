@@ -3,6 +3,7 @@ import { gzipSync } from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, snapshot, ADMIN, ID, USERS, IMG, PROXY } from './helpers.js';
 import type { Db } from '../src/db/client.js';
+import { cleanHtml } from '../src/content.js';
 
 let app: FastifyInstance;
 let db: Db;
@@ -167,6 +168,8 @@ describe('jogadores', () => {
     expect((await app.inject({ url: '/v1/admin/players', headers: bearer(gm) })).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: '/v1/admin/snapshot', headers: { ...bearer(gm), 'content-type': 'application/json' }, payload: {} })).statusCode).toBe(401);
     expect((await app.inject({ url: '/v1/admin/players', headers: bearer(ana) })).statusCode).toBe(401);
+    // Bloco secreto do Foundry só sobrevive onde apenas o mestre lê.
+    expect((await app.inject({ url: `/v1/docs/${ID.npc}`, headers: bearer(gm) })).json().body.sheet.notaHtml).toContain('emboscada');
     const tree = (await app.inject({ url: '/v1/tree', headers: bearer(gm) })).json();
     expect(tree.actors).toHaveLength(2);
     for (const t of [ana, '']) {
@@ -192,5 +195,17 @@ describe('limite de tentativas', () => {
     // Sem a prova, o IP informado não vale: conta pelo IP de quem conectou.
     for (let i = 0; i < 10; i++) await tryLogin({ 'x-client-ip': `198.51.100.${10 + i}` }, '203.0.113.50');
     expect((await tryLogin({ 'x-client-ip': '198.51.100.99' }, '203.0.113.50')).statusCode).toBe(429);
+  });
+});
+
+describe('textos do Foundry', () => {
+  it('traduz testes, danos e marcações de livros, e esconde blocos secretos', () => {
+    expect(cleanHtml('[[/save dex dc=15 format=long]]')).toBe('CD 15 de Destreza');
+    expect(cleanHtml('[[/damage 1d8 type=fire average=true]]')).toBe('1d8 fire');
+    expect(cleanHtml('@variantrule[Hit Points [Hit Dice]|XPHB] @spell[Fireball|XPHB|bola]')).toBe('Hit Points bola');
+    const secret = '<p>a</p><section class="secret"><p>b <i>c</i></p></section><section class="secret revealed"><p>d</p></section>';
+    expect(cleanHtml(secret)).not.toMatch(/b|<i>/);
+    expect(cleanHtml(secret)).toContain('d');
+    expect(cleanHtml(secret, true)).toContain('b');
   });
 });
