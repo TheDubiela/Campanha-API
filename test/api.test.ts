@@ -344,7 +344,23 @@ describe('comentários', () => {
     expect((await call('POST', at(ID.pubP), ana, { text: '   ' })).statusCode).toBe(400);
     expect((await call('POST', at(ID.pubP), ana, { text: 'a'.repeat(2001) })).statusCode).toBe(400);
     expect((await call('DELETE', '/v1/comments/abc', ana)).statusCode).toBe(404);
-    expect((await call('POST', at(ID.heroA), ana, { text: 'x' })).statusCode).toBe(404);
+    expect((await call('POST', at(ID.pubJ), ana, { text: 'x' })).statusCode).toBe(404);
+  });
+
+  it('a ficha aceita anotações, só de quem pode abri-la', async () => {
+    const { call, load, ana, beto, gm } = await setup();
+    const made = await call('POST', at(ID.heroA), ana, { text: 'dever 10 PO ao ferreiro' });
+    expect(made.statusCode).toBe(201);
+    const id = made.json().id;
+    for (const r of [await call('GET', at(ID.heroA), beto), await call('POST', at(ID.heroA), beto, { text: 'x' }), await call('PATCH', `/v1/comments/${id}`, beto, { text: 'x' }), await call('DELETE', `/v1/comments/${id}`, beto), await call('POST', at(ID.npc), ana, { text: 'x' })]) {
+      expect(r.statusCode).toBe(404);
+    }
+    expect((await call('GET', at(ID.heroA))).statusCode).toBe(401);
+    expect((await call('GET', '/v1/comments/recent', beto)).json().comments).toEqual([]);
+    expect((await call('GET', '/v1/comments/recent', gm)).json().comments[0]).toMatchObject({ text: 'dever 10 PO ao ferreiro', docId: ID.heroA, journalName: null });
+    expect((await call('POST', at(ID.heroA), gm, { text: 'ele cobrou' })).statusCode).toBe(201);
+    expect((await load(snapshot())).statusCode).toBe(200);
+    expect((await call('GET', at(ID.heroA), ana)).json().comments.map((c: { text: string }) => c.text)).toEqual(['dever 10 PO ao ferreiro', 'ele cobrou']);
   });
 
   it('fica cifrado no banco e sobrevive a uma nova exportação', async () => {

@@ -32,7 +32,7 @@ flowchart LR
 - **Convites:** valem uma vez, expiram e ficam guardados só como hash. O token vai depois do `#` no link, então não aparece em logs de servidor. O papel de mestre vem do Foundry, e não de um campo do pedido.
 - **HTML do Foundry:** passa por uma lista fechada de tags e atributos. A sintaxe do Foundry (`@UUID`, `@Check`, `[[/r]]`) vira texto ou links internos. Imagens só podem vir do próprio sistema.
 - **Limite de tentativas:** o login aceita 10 por minuto por visitante. O site informa o IP real do visitante com um segredo compartilhado, e a API ignora IP informado sem esse segredo.
-- **Comentários:** cifrados no banco como o conteúdo restrito. Cada leitura, edição ou exclusão confere de novo se a conta pode ler a página; quem não pode recebe 404. O autor edita e apaga o que é seu, e o mestre pode apagar qualquer um.
+- **Comentários e anotações nas fichas:** cifrados no banco como o conteúdo restrito. Cada leitura, edição ou exclusão confere de novo se a conta pode ler a página ou a ficha; quem não pode recebe 404. O autor edita e apaga o que é seu, e o mestre pode apagar qualquer um.
 - **Envio de retratos:** só o token de administrador envia retratos. A conta de mestre do site gerencia convites, mas não troca o conteúdo da campanha.
 
 Os testes (`test/api.test.ts`) cobrem esses pontos com um Postgres em memória (PGlite): conteúdo cifrado no banco, HTML perigoso removido, cada jogador vendo só o que é dele, token adulterado, convite reaproveitado e limite de tentativas.

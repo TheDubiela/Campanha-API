@@ -39,22 +39,22 @@ export async function commentRoutes(app: FastifyInstance, { db, key }: Ctx) {
   /** Documento que a conta pode ler; restrito e inexistente respondem igual. */
   const readable = async (id: string, acc: Account): Promise<DocRow | null> => {
     const d = await getDoc(db, id);
-    return d && d.kind !== 'actor' && canRead(d, acc) ? d : null;
+    return d && canRead(d, acc) ? d : null;
   };
-  /** Comentário numa página que a conta ainda pode ler. */
+  /** Comentário numa página ou ficha que a conta ainda pode ler. */
   const comment = async (id: string, acc: Account): Promise<CommentRow | null> => {
     if (!uuid.safeParse(id).success) return null;
     const [c] = await db.query<CommentRow>(`SELECT ${COLS} ${FROM} WHERE c.id = $1`, [id]);
     return c && (await readable(c.doc_id, acc)) ? c : null;
   };
 
-  /** De uma página, ou de todas as páginas legíveis quando o id é de um diário. */
+  /** De uma página ou ficha, ou de todas as páginas legíveis quando o id é de um diário. */
   app.get<{ Params: { id: string } }>('/v1/docs/:id/comments', async (req, reply) => {
     const acc = req.account;
     if (!acc) return unauthorized(reply);
     const doc = await readable(req.params.id, acc);
     if (!doc) return reply.code(404).send(notFound);
-    const ids = doc.kind === 'page' ? [doc.id] : (await childrenOf(db, doc.id)).filter((p) => canRead(p, acc)).map((p) => p.id);
+    const ids = doc.kind !== 'journal' ? [doc.id] : (await childrenOf(db, doc.id)).filter((p) => canRead(p, acc)).map((p) => p.id);
     const rows = await db.query<CommentRow>(`SELECT ${COLS} ${FROM} WHERE c.doc_id = ANY($1::text[]) ORDER BY c.created_at LIMIT 1000`, [ids]);
     return { comments: rows.map((c) => show(c, acc)) };
   });
@@ -65,7 +65,7 @@ export async function commentRoutes(app: FastifyInstance, { db, key }: Ctx) {
     const body = text.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message ?? 'dados inválidos' });
     const doc = await readable(req.params.id, acc);
-    if (!doc || doc.kind !== 'page') return reply.code(404).send(notFound);
+    if (!doc || doc.kind === 'journal') return reply.code(404).send(notFound);
     const c = { id: randomUUID(), doc_id: doc.id };
     await db.query('INSERT INTO comments (id, doc_id, foundry_user_id, sealed) VALUES ($1,$2,$3,$4)', [c.id, c.doc_id, acc.foundryUserId, sealJson(key, body.data, aad(c))]);
     return reply.code(201).send(show((await comment(c.id, acc))!, acc));
@@ -94,11 +94,12 @@ export async function commentRoutes(app: FastifyInstance, { db, key }: Ctx) {
     return { ok: true };
   });
 
-  /** Últimos comentários nas páginas que a conta pode ler. */
+  /** Últimos comentários nas páginas e anotações nas fichas que a conta pode ler. */
   app.get('/v1/comments/recent', async (req, reply) => {
     const acc = req.account;
     if (!acc) return unauthorized(reply);
-    const pages = new Map((await visibleDocs(db, acc, 'page')).map((p) => [p.id, p]));
+    const docs = [...await visibleDocs(db, acc, 'page'), ...await visibleDocs(db, acc, 'actor')];
+    const pages = new Map(docs.map((p) => [p.id, p]));
     const rows = await db.query<CommentRow>(`SELECT ${COLS} ${FROM} WHERE c.doc_id = ANY($1::text[]) ORDER BY c.created_at DESC LIMIT 5`, [[...pages.keys()]]);
     const out = [];
     for (const c of rows) {
